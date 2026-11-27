@@ -353,9 +353,7 @@ u8 mem_read(struct mem_controller* mc, u16 addr) {
   // (overkill?)
   switch (addr) {
     case 0xFF00: {
-      u8 inputs = 0;
-      input_read_P1(mc->input_c, &inputs);
-      return inputs;
+      return input_read_P1(mc->input_c);
     }
     case 0xFF01:
     case 0xFF02:

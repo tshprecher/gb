@@ -19,7 +19,6 @@ struct input_controller {
   u16 ticks_since_last_poll;
   u8 status;
   u8 btns_pressed;
-  u8 t_cycles_to_read;
 
   struct interrupt_controller* interrupt_c;
 };
@@ -29,6 +28,6 @@ void init_input_controller(struct input_controller*,
 
 void input_tick(struct input_controller*);
 void input_write_P1(struct input_controller*, u8);
-int input_read_P1(struct input_controller*, u8*);
+u8 input_read_P1(struct input_controller*);
 
 #endif

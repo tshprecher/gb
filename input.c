@@ -71,41 +71,25 @@ void init_input_controller(struct input_controller* ic,
 }
 
 void input_tick(struct input_controller* ic) {
-  ic->ticks_since_last_poll++;
-  if (ic->t_cycles_to_read)  // TODO: handle this logic properly
-    ic->t_cycles_to_read--;
-  if (ic->ticks_since_last_poll % 1024 == 0) {
+  if (++ic->ticks_since_last_poll % 1024 == 0) {
     ic->ticks_since_last_poll = 0;
     input_poll(ic);
   }
 }
 
 void input_write_P1(struct input_controller* ic, u8 value) {
-  switch (value) {
-    case 0x10:
-      ic->status = value;
-      //    ic->t_cycles_to_read = 4;
-      break;
-    case 0x20:
-      ic->status = value;
-      //    ic->t_cycles_to_read = 16;
-      break;
-    case 0x30:
-      ic->status = value;
-      ic->t_cycles_to_read = 0;
-      break;
-    default:
-      fprintf(stderr, "error: no-op, writing value 0x%02x to reg $P1\n", value);
-  }
+  value >>= 4;
+  value &= 0x3;
+  ic->status = value;
 }
 
-int input_read_P1(struct input_controller* ic, u8* result) {
-  if (ic->status == 0x30 || ic->t_cycles_to_read) return 0;
-
-  if (ic->status == 0x10) {
-    *result = (~ic->btns_pressed >> 4) & 0x0F;
-  } else if (ic->status == 0x20) {
-    *result = (~ic->btns_pressed) & 0x0F;
+u8 input_read_P1(struct input_controller* ic) {
+  switch (ic->status) {
+    case 1:
+      return (~ic->btns_pressed >> 4) & 0x0F;
+    case 2:
+      return (~ic->btns_pressed) & 0x0F;
+    default:
+      return 0x0F;
   }
-  return 1;
 }
