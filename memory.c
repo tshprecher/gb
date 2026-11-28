@@ -11,6 +11,7 @@
 #include "display.h"
 #include "input.h"
 #include "inst.h"
+#include "serial.h"
 #include "sound.h"
 
 /**
@@ -219,22 +220,27 @@ void gpk_write(struct gamepak* gpk, u16 addr, u8 value) {
 void init_mem_controller(struct mem_controller* mc, struct gamepak* gpk,
                          struct input_controller* inp_c,
                          struct interrupt_controller* int_c,
-                         struct lcd_controller* lc, struct sound_controller* sc,
+                         struct lcd_controller* lc,
+                         struct serial_controller* ser_c,
+                         struct sound_controller* snd_c,
                          struct timing_controller* tc) {
   mc->gpk = gpk;
   mc->input_c = inp_c;
   mc->interrupt_c = int_c;
   mc->lcd_c = lc;
-  mc->sound_c = sc;
+  mc->serial_c = ser_c;
+  mc->sound_c = snd_c;
   mc->timing_c = tc;
 }
+
+static enum lcd_reg map_index_to_lcd_reg[] = {
+    rLCDC, rSTAT, rSCY, rSCX, rLY, rLYC, rDMA, rBGP, rOBP0, rOBP1, rWY, rWX};
+
+static enum serial_reg map_index_to_serial_reg[] = {rSB, rSC};
 
 static enum sound_reg map_index_to_sound_reg[] = {
     rNR10, rNR11, rNR12, rNR13, rNR14, rNR21, rNR22, rNR23, rNR24, rNR30, rNR31,
     rNR32, rNR33, rNR34, rNR41, rNR42, rNR43, rNR44, rNR50, rNR51, rNR52};
-
-static enum lcd_reg map_index_to_lcd_reg[] = {
-    rLCDC, rSTAT, rSCY, rSCX, rLY, rLYC, rDMA, rBGP, rOBP0, rOBP1, rWY, rWX};
 
 static enum timing_reg map_index_to_timing_reg[] = {rDIV, rTIMA, rTMA, rTAC};
 
@@ -348,10 +354,8 @@ u8 mem_read(struct mem_controller* mc, u16 addr) {
     }
     case 0xFF01:
     case 0xFF02:
-      // TODO: handle serial port
-      printf("debug(mem_read): reading serial port\n");
-      fflush(stdout);
-      return 0;
+      return serial_read_reg(mc->serial_c,
+                             map_index_to_serial_reg[addr - 0xFF01]);
     case 0xFF04:
     case 0xFF05:
     case 0xFF06:
@@ -446,8 +450,8 @@ void mem_write(struct mem_controller* mc, u16 addr, u8 value) {
     }
     case 0xFF01:
     case 0xFF02:
-      // TODO: handle serial port
-      mc->ram[addr - 0xC000] = value;
+      serial_write_reg(mc->serial_c, map_index_to_serial_reg[addr - 0xFF01],
+                       value);
       return;
     case 0xFF04:
     case 0xFF05:

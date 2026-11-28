@@ -2127,10 +2127,12 @@ int test_cpu_exec() {
     cpu.F = tst.initial_flags;
 
     struct lcd_controller lcd_c = {0};
+    struct serial_controller serial_c = {0};
     struct sound_controller sound_c = {0};
     struct mem_controller mc = {0};
 
     mc.lcd_c = &lcd_c;
+    mc.serial_c = &serial_c;
     mc.sound_c = &sound_c;
     memset(mc.ram, 0, sizeof(mc.ram));  // TODO: remove this line?
 

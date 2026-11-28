@@ -4,6 +4,7 @@
 #include "cpu.h"
 #include "display.h"
 #include "inst.h"
+#include "serial.h"
 #include "sound.h"
 #include "timing.h"
 
@@ -47,6 +48,7 @@ struct mem_controller {
   struct lcd_controller* lcd_c;
   struct timing_controller* timing_c;
   struct input_controller* input_c;
+  struct serial_controller* serial_c;
   struct sound_controller* sound_c;
 
   // used as the location for return values to mem_read_inst
@@ -56,8 +58,8 @@ struct mem_controller {
 
 void init_mem_controller(struct mem_controller*, struct gamepak*,
                          struct input_controller*, struct interrupt_controller*,
-                         struct lcd_controller*, struct sound_controller*,
-                         struct timing_controller*);
+                         struct lcd_controller*, struct serial_controller*,
+                         struct sound_controller*, struct timing_controller*);
 u8 mem_read(struct mem_controller*, u16);
 void mem_write(struct mem_controller*, u16, u8);
 struct inst* mem_read_inst(struct mem_controller*, u16);

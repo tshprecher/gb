@@ -10,6 +10,7 @@
 #include "inst.h"
 #include "macros.h"
 #include "memory.h"
+#include "serial.h"
 #include "sound.h"
 
 static s64 get_time() {
@@ -69,19 +70,22 @@ struct gb {
   struct input_controller* input_c;
   struct lcd_controller* lcd_c;
   struct mem_controller* memory_c;
+  struct serial_controller* serial_c;
   struct sound_controller* sound_c;
   struct timing_controller* timing_c;
 };
 
 void init_gb(struct gb* gb, struct clock* clk, struct cpu* cpu,
              struct input_controller* inp_c, struct lcd_controller* lc,
-             struct sound_controller* sc, struct timing_controller* tc) {
+             struct serial_controller* ser_c, struct sound_controller* snd_c,
+             struct timing_controller* tc) {
   gb->clock = clk;
   gb->cpu = cpu;
   gb->lcd_c = lc;
   gb->timing_c = tc;
   gb->input_c = inp_c;
-  gb->sound_c = sc;
+  gb->serial_c = ser_c;
+  gb->sound_c = snd_c;
 }
 
 void gb_run(struct gb* gb) {
@@ -89,6 +93,7 @@ void gb_run(struct gb* gb) {
     clock_tick(gb->clock);
     input_tick(gb->input_c);
     cpu_tick(gb->cpu);  // handles STOPPED and HALTED states internally
+    serial_tick(gb->serial_c);
     sound_tick(gb->sound_c);
 
     if (gb->cpu->state != CPU_STATE_STOPPED) {
@@ -123,18 +128,22 @@ int main(int argc, char* argv[]) {
     struct lcd_controller lcd_c = {0};
     init_lcd_controller(&lcd_c, &interrupt_c);
 
+    struct serial_controller serial_c = {0};
+    init_serial_controller(&serial_c, &interrupt_c);
+
     struct sound_controller sound_c = {0};
     init_sound(&sound_c);
 
     struct mem_controller memory_c = {0};
     init_mem_controller(&memory_c, &gpk, &input_c, &interrupt_c, &lcd_c,
-                        &sound_c, &timing_c);
+                        &serial_c, &sound_c, &timing_c);
 
     struct cpu cpu = {0};
     init_cpu(&cpu, &interrupt_c, &memory_c);
 
     struct gb gb = {0};
-    init_gb(&gb, &clock, &cpu, &input_c, &lcd_c, &sound_c, &timing_c);
+    init_gb(&gb, &clock, &cpu, &input_c, &lcd_c, &serial_c, &sound_c,
+            &timing_c);
 
     gb_run(&gb);
   } else if (argc == 3) {  // disassemble, TODO: handle MBCs
