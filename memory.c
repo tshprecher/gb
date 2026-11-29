@@ -335,6 +335,11 @@ char* mmapped_reg_to_str(u16 addr) {
 }
 
 u8 mem_read(struct mem_controller* mc, u16 addr) {
+  if (lcd_is_dma_running(mc->lcd_c) && !(addr >= 0xFF80 && addr < 0xFFFE)) {
+    printf("warn(memory/mem_read): skipping read during DMA\n");
+    return 0xFF;
+  }
+
   // TODO: put the ram hot case first once serial port is implemented
   if (addr < 0x8000 || (addr >= 0xA000 && addr < 0xC000)) {  // route to gamepak
     return gpk_read(mc->gpk, addr);
@@ -433,6 +438,11 @@ u8 mem_read(struct mem_controller* mc, u16 addr) {
 }
 
 void mem_write(struct mem_controller* mc, u16 addr, u8 value) {
+  if (lcd_is_dma_running(mc->lcd_c) && !(addr >= 0xFF80 && addr < 0xFFFE)) {
+    printf("warn(memory/mem_write): skipping write during DMA\n");
+    return;
+  }
+
   if (addr < 0x8000 || (addr >= 0xA000 && addr < 0xC000)) {  // route to gamepak
     gpk_write(mc->gpk, addr, value);
     return;
@@ -522,22 +532,16 @@ void mem_write(struct mem_controller* mc, u16 addr, u8 value) {
     case 0xFF43:
     case 0xFF44:
     case 0xFF45:
-    case 0xFF46:
     case 0xFF47:
     case 0xFF48:
     case 0xFF49:
     case 0xFF4A:
     case 0xFF4B:
-      // TODO: handle the permissioning here so no
-      // improper writes occur
-      if (addr - 0xFF40 == rDMA) {
-        // TODO: put this in a case too
-        for (int b = 0; b <= 0x9F; b++) {
-          lcd_write_vram(mc->lcd_c, 0xFE00 + b, mem_read(mc, (value << 8) + b));
-        }
-      } else {
-        lcd_write_reg(mc->lcd_c, map_index_to_lcd_reg[addr - 0xFF40], value);
-      }
+      lcd_write_reg(mc->lcd_c, map_index_to_lcd_reg[addr - 0xFF40], value);
+      return;
+    case 0xFF46:
+      mc->lcd_c->regs[rDMA] = value;
+      lcd_dma_start(mc->lcd_c, mc);
       return;
   }
 
@@ -547,6 +551,9 @@ void mem_write(struct mem_controller* mc, u16 addr, u8 value) {
 }
 
 struct inst* mem_read_inst(struct mem_controller* mc, u16 addr) {
+  if (lcd_is_dma_running(mc->lcd_c) && !(addr >= 0xFF80 && addr < 0xFFFE)) {
+    printf("warn(memory/mem_read_inst): reading invalid PC addr during DMA\n");
+  }
   // TODO: this doesn't technically allow for
   // instructions read in vram
   if (addr < 0x8000 || (addr >= 0xA000 && addr < 0xC000)) {  // route to gamepak

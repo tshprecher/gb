@@ -331,8 +331,13 @@ void init_lcd_controller(struct lcd_controller* lc,
          - round to 457/line for now
 */
 void lcd_tick(struct lcd_controller* lcd_c) {
+  if (lcd_c->dma_t_cycles_remaining) {
+    lcd_c->dma_t_cycles_remaining--;
+    /*    if (!lcd_c->dma_t_cycles_remaining)
+          printf("debug(display/lcd_tick): dma end\n");
+        */
+  }
   if (!is_on(lcd_c)) return;
-
   lcd_c->t_cycles_since_last_line_refresh++;
 
   if (lcd_c->t_cycles_since_last_line_refresh == 457) {
@@ -372,21 +377,49 @@ void lcd_tick(struct lcd_controller* lcd_c) {
   }
 }
 
+int lcd_is_dma_running(struct lcd_controller* lcd_c) {
+  return lcd_c->dma_t_cycles_remaining != 0;
+}
+
+void lcd_dma_start(struct lcd_controller* lcd_c, struct mem_controller* mc) {
+  // TODO: handle the permissioning here so no
+  // improper writes occur
+  /* printf("debug(display/lcd_tick): dma start on addr 0x%02X\n",
+         lcd_c->regs[rDMA]); */
+  u16 src = lcd_c->regs[rDMA] << 8;
+  for (int b = 0; b <= 0x9F; b++) {
+    lcd_write_vram(lcd_c, 0xFE00 + b, mem_read(mc, src + b));
+  }
+  lcd_c->dma_t_cycles_remaining = 160 * 4;  // 160 m-cycles
+}
+
 u8 inline lcd_read_vram(struct lcd_controller* lcd_c, u16 addr) {
   int mode = lcd_c->regs[rSTAT] & 3;
   if (addr < 0xA000) {
-    return mode < 3 ? lcd_c->vram[addr - 0x8000] : 0;
+    if (mode >= 3)
+      printf("warn(display/lcd_read_vram): mc reading vram when not allowed\n");
+    return mode < 3 ? lcd_c->vram[addr - 0x8000] : 0xFF;
   } else {
-    return mode < 2 ? lcd_c->vram[addr - 0xFE00 + 0x2000] : 0;
+    if (mode >= 2)
+      printf("warn(display/lcd_read_vram): mc reading oam when not allowed\n");
+    return mode < 2 ? lcd_c->vram[addr - 0xFE00 + 0x2000] : 0xFF;
   }
 }
 
 void inline lcd_write_vram(struct lcd_controller* lcd_c, u16 addr, u8 value) {
   int mode = lcd_c->regs[rSTAT] & 3;
+  if (addr < 0xA000 && mode >= 3) {
+    printf("warn(display/lcd_read_vram): mc writing vram when not allowed\n");
+  }
   if (addr < 0xA000 && mode < 3) {
     // bg/window tiles
     lcd_c->vram[addr - 0x8000] = value;
-  } else if (addr >= 0xA000 && mode < 2) {
+    return;
+  }
+  if (addr >= 0xA000 && mode >= 2) {
+    printf("warn(display/lcd_read_vram): mc writing oam when not allowed\n");
+  }
+  if (addr >= 0xA000 && mode < 2) {
     // oam
     lcd_c->vram[addr - 0xFE00 + 0x2000] = value;
   }
