@@ -63,9 +63,6 @@ void init_gamepak(struct gamepak* gpk, char* filename) {
   u8* gpk_type;
   for (int t = 0; t < TYPES_LEN; t++) {
     if (gpk_types[t][0] == c) {
-      //      printf("(debug): found type record {%d, %d, %d, %d}\n",
-      //      gpk_types[t][0], gpk_types[t][1], gpk_types[t][2],
-      //      gpk_types[t][3]);
       gpk_type = gpk_types[t];
       gpk->mbc_type = gpk_type[1];
     }
@@ -76,6 +73,7 @@ void init_gamepak(struct gamepak* gpk, char* filename) {
     printf("error: loading gamepak: could not read rom size @ 0x148\n");
     exit(1);
   }
+
   if (c > 8) {
     printf("error: loading gamepak: invalid rom size code: %d\n", c);
     exit(1);
@@ -170,6 +168,10 @@ struct inst* gpk_read_inst(struct gamepak* gpk, u16 addr) {
 
 u8 gpk_read(struct gamepak* gpk, u16 addr) {
   if (addr >= 0xA000) {  // ram
+    switch (gpk->mbc_type) {
+      case 1:
+        if (gpk->mbc_regs[0] != 0x0A) return 0xFF;
+    }
     return gpk->ram ? gpk->ram_bank[addr - 0xA000] : 0;
   } else if (addr < 0x8000) {
     switch (gpk->mbc_type) {  // rom
@@ -185,32 +187,48 @@ u8 gpk_read(struct gamepak* gpk, u16 addr) {
 void gpk_write(struct gamepak* gpk, u16 addr, u8 value) {
   // TODO: implement for later MBCs
   if (addr >= 0xA000 && gpk->ram) {  // ram
+    switch (gpk->mbc_type) {
+      case 1:
+        if (gpk->mbc_regs[0] != 0x0A) return;
+    }
     gpk->ram_bank[addr - 0xA000] = value;
     return;
   } else if (addr < 0x8000) {
     switch (gpk->mbc_type) {
       case 1:
-        if (addr < 0x2000) {
-          //	printf("(debug): writing MBC reg 0: 0x%02X\n", value);
-          gpk->mbc_regs[0] = value;
-        } else if (addr < 0x4000) {
-          //	printf("(debug): writing MBC reg 1: 0x%02X\n", value);
-          gpk->mbc_regs[1] = value;
-          gpk->rom_bank = gpk->rom + (0x4000 * (gpk->mbc_regs[1]));
-        } else if (addr < 0x6000) {
-          //	printf("(debug): writing MBC reg 2: 0x%02X\n", value);
-          gpk->mbc_regs[2] = value;
-        } else if (addr < 0x8000) {
-          //	printf("(debug): writing MBC reg 3: 0x%02X\n", value);
-          gpk->mbc_regs[3] = value;
+        switch (addr & 0xF000) {
+          case 0x0000:
+          case 0x1000:
+            gpk->mbc_regs[0] = value;
+            break;
+          case 0x2000:
+          case 0x3000:
+          case 0x4000:
+          case 0x5000:
+            if (addr < 0x4000) {
+              gpk->mbc_regs[1] = value;
+            } else {
+              if ((gpk->mbc_regs[3] && gpk->ram_size > 0x2000) ||
+                  (!gpk->mbc_regs[3] && gpk->rom_size > 0x80000)) {
+                gpk->mbc_regs[2] = value & 0x3;
+              }
+            }
+            if (gpk->mbc_regs[3]) {
+              gpk->ram_bank = gpk->ram + 0x2000 * gpk->mbc_regs[2];
+            } else {
+              // TODO: for MBCS > 1MB the first 0th bank is mapped to the second
+              gpk->rom_bank = gpk->rom + (gpk->mbc_regs[2] * 0x80000) +
+                              (0x4000 * (gpk->mbc_regs[1]));
+            }
+            break;
+          case 0x6000:
+          case 0x7000:
+            gpk->mbc_regs[3] = value & 0x1;
+            break;
         }
-        return;
-      default:
-        return;
+        break;
     }
   }
-  // NOTE: should abort but some games write to ram that doesn't exist (bug)
-  return;
 }
 
 /**
