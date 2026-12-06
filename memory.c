@@ -14,20 +14,25 @@
 #include "serial.h"
 #include "sound.h"
 
-#define TYPES_LEN 28
+#define TYPES_LEN 31
 
 /**
  * GAMEPAK
  */
-static u8 gpk_types[][3] = {
-    // mbc, sram, backup battery
-    {0, 0, 0},    {1, 0, 0},    {1, 1, 0},    {1, 1, 1},
+static u8 gpk_types[][5] = {
+    // mbc, w/rtc, w/rumble, sram, backup battery
+    {0, 0, 0, 0, 0},    {1, 0, 0, 0, 0},    {1, 0, 0, 1, 0},
+    {1, 0, 0, 1, 1},    {0xFF, 0, 0, 0, 0}, {2, 0, 0, 0, 0},
+    {2, 0, 0, 0, 1},    {0xFF, 0, 0, 0, 0}, {0, 0, 0, 1, 0},
+    {0, 0, 0, 1, 1},    {0xFF, 0, 0, 0, 0}, {0xFF, 0, 0, 0, 0},
+    {0xFF, 0, 0, 0, 0}, {0xFF, 0, 0, 0, 0}, {0xFF, 0, 0, 0, 0},
+    {3, 1, 0, 0, 1},    {3, 1, 0, 1, 1},    {3, 0, 0, 0, 0},
+    {3, 0, 0, 1, 0},    {3, 0, 0, 1, 1},    {0xFF, 0, 0, 0, 0},
+    {0xFF, 0, 0, 0, 0}, {0xFF, 0, 0, 0, 0}, {0xFF, 0, 0, 0, 0},
+    {0xFF, 0, 0, 0, 0}, {5, 0, 0, 0, 0},    {5, 0, 0, 1, 0},
+    {5, 0, 0, 1, 1},    {5, 0, 1, 0, 0},    {5, 0, 1, 1, 0},
+    {5, 0, 1, 1, 1},
 
-    {0xFF, 0, 0}, {2, 0, 0},    {2, 0, 1},    {0xFF, 0, 0}, {0, 1, 0},
-    {0, 1, 1},    {0xFF, 0, 0}, {0xFF, 0, 0}, {0xFF, 0, 0}, {0xFF, 0, 0},
-    {0xFF, 0, 0}, {3, 0, 1},    {3, 1, 1},    {3, 0, 0},    {3, 1, 0},
-    {3, 1, 1},    {0xFF, 0, 0}, {0xFF, 0, 0}, {0xFF, 0, 0}, {0xFF, 0, 0},
-    {0xFF, 0, 0}, {5, 0, 0},    {5, 1, 0},    {5, 1, 1},
 };
 
 void init_gamepak(struct gamepak* gpk, char* filename) {
@@ -111,8 +116,8 @@ void init_gamepak(struct gamepak* gpk, char* filename) {
   }
 
   // initialize ram
-  if (gpk->ram_size) {
-    if (gpk_type[2]) {
+  if (gpk->ram_size) {  // TODO: some games ignore RAM size. Why?
+    if (gpk_type[4]) {
       char sav_filename[40];
       strncpy(sav_filename, filename, 40);
       strncpy(sav_filename + strlen(sav_filename), ".sav", 4);
@@ -132,7 +137,7 @@ void init_gamepak(struct gamepak* gpk, char* filename) {
         perror("error: memory mapping .sav file");
         exit(1);
       }
-      printf("info: initialized persistent ram backed by %s\n", sav_filename);
+      printf("info: initialized persistent ram backed by '%s'\n", sav_filename);
     } else {
       gpk->ram = malloc(gpk->ram_size);
       printf("info: initialized ram\n");
@@ -167,6 +172,7 @@ u8 gpk_read(struct gamepak* gpk, u16 addr) {
     switch (gpk->mbc_type) {
       case 1:
       case 2:
+      case 3:
         if (gpk->mbc_regs[0] != 0x0A) return 0xFF;
     }
     return gpk->ram ? gpk->ram_bank[addr - 0xA000] : 0;
@@ -174,6 +180,7 @@ u8 gpk_read(struct gamepak* gpk, u16 addr) {
     switch (gpk->mbc_type) {  // rom
       case 1:
       case 2:
+      case 3:
         return addr < 0x4000 ? gpk->rom[addr] : gpk->rom_bank[addr - 0x4000];
       default:
         return gpk->rom[addr];
@@ -233,6 +240,31 @@ void gpk_write(struct gamepak* gpk, u16 addr, u8 value) {
           gpk->rom_bank = gpk->rom + (0x4000 * (gpk->mbc_regs[1]));
         }
         break;
+      case 3:
+        switch (addr & 0xF000) {
+          case 0x0000:
+          case 0x1000:
+            gpk->mbc_regs[0] = value;
+            break;
+          case 0x2000:
+          case 0x3000:
+            gpk->mbc_regs[1] = value & 0x7F;
+            gpk->rom_bank = gpk->rom + (0x4000 * (gpk->mbc_regs[1]));
+            break;
+          case 0x4000:
+          case 0x5000:
+            if (value <= 3) {
+              gpk->mbc_regs[2] = value;
+              gpk->ram_bank = gpk->ram + 0x2000 * gpk->mbc_regs[2];
+            } else {
+              printf("warn: MBC 3 trying to select RTC bank\n");
+            }
+            break;
+          case 0x6000:
+          case 0x7000:
+            printf("warn: MBC 3 latching RTC operations\n");
+            break;
+        }
     }
   }
 }
