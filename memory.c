@@ -14,19 +14,20 @@
 #include "serial.h"
 #include "sound.h"
 
+#define TYPES_LEN 28
+
 /**
  * GAMEPAK
  */
+static u8 gpk_types[][3] = {
+    // mbc, sram, backup battery
+    {0, 0, 0},    {1, 0, 0},    {1, 1, 0},    {1, 1, 1},
 
-#define TYPES_LEN 4
-
-// TODO: fill in
-static u8 gpk_types[][4] = {
-    // type, mbc, sram, backup battery
-    {0, 0, 0, 0},
-    {1, 1, 0, 0},
-    {2, 1, 1, 0},
-    {3, 1, 1, 1},
+    {0xFF, 0, 0}, {2, 0, 0},    {2, 0, 1},    {0xFF, 0, 0}, {0, 1, 0},
+    {0, 1, 1},    {0xFF, 0, 0}, {0xFF, 0, 0}, {0xFF, 0, 0}, {0xFF, 0, 0},
+    {0xFF, 0, 0}, {3, 0, 1},    {3, 1, 1},    {3, 0, 0},    {3, 1, 0},
+    {3, 1, 1},    {0xFF, 0, 0}, {0xFF, 0, 0}, {0xFF, 0, 0}, {0xFF, 0, 0},
+    {0xFF, 0, 0}, {5, 0, 0},    {5, 1, 0},    {5, 1, 1},
 };
 
 void init_gamepak(struct gamepak* gpk, char* filename) {
@@ -54,19 +55,15 @@ void init_gamepak(struct gamepak* gpk, char* filename) {
     printf("error: loading gamepak: could not read type @ 0x147\n");
     exit(1);
   }
-  if (c > 3) {
+  if (c > TYPES_LEN) {
     printf("error: loading gamepak: unsuppported gamepak type %d\n", c);
     exit(1);
   }
   printf("info: gamepak type: 0x%02X\n", c);
 
-  u8* gpk_type;
-  for (int t = 0; t < TYPES_LEN; t++) {
-    if (gpk_types[t][0] == c) {
-      gpk_type = gpk_types[t];
-      gpk->mbc_type = gpk_type[1];
-    }
-  }
+  u8* gpk_type = gpk_types[c];
+  gpk->mbc_type = gpk_type[0];
+
   printf("info: gamepak mbc: %d\n", gpk->mbc_type);
 
   if (!fread(&c, 1, 1, fin)) {
@@ -99,7 +96,6 @@ void init_gamepak(struct gamepak* gpk, char* filename) {
   fseek(fin, 0, SEEK_SET);
   gpk->rom = malloc(gpk->rom_size);
   gpk->rom_bank = gpk->rom + 0x4000;
-  gpk->mbc_regs[1] = 1;  // TODO: remove this, put in a mbc-related logic
   gpk->cached_insts = malloc(gpk->rom_size * sizeof(struct inst));
   memset(gpk->cached_insts, 0, gpk->rom_size * sizeof(struct inst));
 
@@ -116,7 +112,7 @@ void init_gamepak(struct gamepak* gpk, char* filename) {
 
   // initialize ram
   if (gpk->ram_size) {
-    if (gpk_type[3]) {
+    if (gpk_type[2]) {
       char sav_filename[40];
       strncpy(sav_filename, filename, 40);
       strncpy(sav_filename + strlen(sav_filename), ".sav", 4);
@@ -153,7 +149,7 @@ struct inst* gpk_read_inst(struct gamepak* gpk, u16 addr) {
     int linear_addr =
         addr < 0x4000 ? addr : (gpk->mbc_regs[1] - 1) * 0x4000 + addr;
     struct inst* cached_inst = &gpk->cached_insts[linear_addr];
-    if (!cached_inst->type) {  // no type means not seen
+    if (!cached_inst->type) {  // no type means not yet cached
       u8* base = addr < 0x4000 ? gpk->rom : gpk->rom_bank;
       addr = addr < 0x4000 ? addr : addr - 0x4000;
       if (!init_inst_from_bytes(cached_inst, &base[addr])) return NULL;
@@ -170,12 +166,14 @@ u8 gpk_read(struct gamepak* gpk, u16 addr) {
   if (addr >= 0xA000) {  // ram
     switch (gpk->mbc_type) {
       case 1:
+      case 2:
         if (gpk->mbc_regs[0] != 0x0A) return 0xFF;
     }
     return gpk->ram ? gpk->ram_bank[addr - 0xA000] : 0;
   } else if (addr < 0x8000) {
     switch (gpk->mbc_type) {  // rom
       case 1:
+      case 2:
         return addr < 0x4000 ? gpk->rom[addr] : gpk->rom_bank[addr - 0x4000];
       default:
         return gpk->rom[addr];
@@ -206,7 +204,7 @@ void gpk_write(struct gamepak* gpk, u16 addr, u8 value) {
           case 0x4000:
           case 0x5000:
             if (addr < 0x4000) {
-              gpk->mbc_regs[1] = value;
+              gpk->mbc_regs[1] = value & 0x1F;
             } else {
               if ((gpk->mbc_regs[3] && gpk->ram_size > 0x2000) ||
                   (!gpk->mbc_regs[3] && gpk->rom_size > 0x80000)) {
@@ -225,6 +223,14 @@ void gpk_write(struct gamepak* gpk, u16 addr, u8 value) {
           case 0x7000:
             gpk->mbc_regs[3] = value & 0x1;
             break;
+        }
+        break;
+      case 2:
+        if (addr < 0x1000) {
+          gpk->mbc_regs[0] = value & 0x3;
+        } else if ((addr & 0xFF00) == 0x2100) {
+          gpk->mbc_regs[1] = value & 0x0F;
+          gpk->rom_bank = gpk->rom + (0x4000 * (gpk->mbc_regs[1]));
         }
         break;
     }
@@ -262,8 +268,7 @@ static enum sound_reg map_index_to_sound_reg[] = {
 
 static enum timing_reg map_index_to_timing_reg[] = {rDIV, rTIMA, rTMA, rTAC};
 
-// DO NOT CHANGE ORDER WITHOUT CHANGING mem_read() AND
-// mem_write()
+// DO NOT CHANGE ORDER WITHOUT CHANGING mem_read() AND mem_write()
 static char* mmapped_registers[] = {
     // 0xFE00
     "$OAM",
