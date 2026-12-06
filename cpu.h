@@ -38,7 +38,8 @@ struct cpu {
 
   // interrupt master enable flag
   u8 IME;
-  u8 enable_interrupt_after_next_inst;
+  u8 _EI_after_next_inst;
+  u8 _is_next_inst_halt_bug;
 
   // controllers to interface with other hardware
   struct interrupt_controller* interrupt_c;

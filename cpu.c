@@ -244,7 +244,7 @@ void cpu_tick(struct cpu* cpu) {
     //    printf("(debug): checking if to unstop)
     if (cpu->interrupt_c->IF & (1 << INT_PORT)) {
       cpu->state = CPU_STATE_RUNNING;
-      cpu->t_cycles_since_last_inst = -217;  // unstopping takes 217 cycles
+      cpu->t_cycles_since_last_inst = -217;  // unstopping takes 217 t-cycles
     }
     return;
   }
@@ -258,18 +258,25 @@ void cpu_tick(struct cpu* cpu) {
 
   if (cpu->state == CPU_STATE_HALTED) return;
 
-  if (!cpu->next_inst ||
-      cpu->t_cycles_since_last_inst == 0)  // TODO: put this in the init?
-    cpu->next_inst = mem_read_inst(cpu->memory_c, cpu->PC);
+  if (cpu->t_cycles_since_last_inst == 0) {
+    if (cpu->_is_next_inst_halt_bug) {
+      cpu->next_inst = &cpu->memory_c->_uncached_inst;
+      cpu->_is_next_inst_halt_bug = 0;
+    } else {
+      cpu->next_inst = mem_read_inst(cpu->memory_c, cpu->PC);
+    }
+  }
 
   cpu->t_cycles_since_last_inst++;
   if (cpu->t_cycles_since_last_inst ==
       (cpu->next_inst->m_cycles
        << 2)) {  // 4 clock "t" cycles per machine "m" cycle
+
     /*    char buf[128];
-    inst_to_str(cpu->next_inst, buf);
-    printf("(debug): [t: %d, f: %d]  0x%04X\t%s\n", cpu->next_inst->type,
-    cpu->next_inst->form, cpu->PC, buf);*/
+        inst_to_str(cpu->next_inst, buf);
+        printf("(debug): [t: %d, f: %d]  0x%04X\t%s\n", cpu->next_inst->type,
+               cpu->next_inst->form, cpu->PC, buf);*/
+
     int consumed_m_cycles = cpu_exec_instruction(cpu, cpu->next_inst);
     if (consumed_m_cycles < 0) {
       char buf[16];
@@ -750,7 +757,7 @@ int cpu_exec_instruction(struct cpu* cpu, struct inst* inst) {
       cpu->IME = 0;
       break;
     case EI:
-      cpu->enable_interrupt_after_next_inst = 1;
+      cpu->_EI_after_next_inst = 1;
       break;
     case RES:
       switch (inst->form) {
@@ -1003,6 +1010,16 @@ int cpu_exec_instruction(struct cpu* cpu, struct inst* inst) {
       break;
     case HALT:
       cpu->state = CPU_STATE_HALTED;
+      // NOTE: imfamous HALT bug in cases where IME = 0 and interrupts await
+      if (!cpu->IME && (cpu->interrupt_c->IE & cpu->interrupt_c->IF)) {
+        u8 next_inst_bytes[3];
+        next_inst_bytes[0] = mem_read(cpu->memory_c, cpu->PC + 1);
+        next_inst_bytes[1] = next_inst_bytes[0];
+        next_inst_bytes[2] = mem_read(cpu->memory_c, cpu->PC + 2);
+        init_inst_from_bytes(&cpu->memory_c->_uncached_inst, next_inst_bytes);
+        cpu->_is_next_inst_halt_bug = 1;
+        cpu->PC--;
+      }
       break;
     case STOP:
       cpu->state = CPU_STATE_STOPPED;
@@ -1010,12 +1027,17 @@ int cpu_exec_instruction(struct cpu* cpu, struct inst* inst) {
     default:
       return -1;
   }
-  cpu->PC += inst->bytelen;
 
-  if (inst->type != EI && cpu->enable_interrupt_after_next_inst == 1) {
-    cpu->enable_interrupt_after_next_inst = 0;
-    if (inst->type != DI) cpu->IME = 1;
+  // NOTE: EI bug -> EI has a one-instruction delay
+  if (cpu->_EI_after_next_inst) {
+    if (inst->type != DI) {
+      cpu->IME = 1;
+    }
+    if (inst->type != EI) {
+      cpu->_EI_after_next_inst = 0;
+    }
   }
 
+  cpu->PC += inst->bytelen;
   return inst->m_cycles;
 }

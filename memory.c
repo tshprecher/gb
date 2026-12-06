@@ -94,7 +94,7 @@ void init_gamepak(struct gamepak* gpk, char* filename) {
     exit(1);
   }
   int ram_mapping[] = {0, 0, 0x2000, 0x8000, 0x20000};
-  gpk->ram_size = ram_mapping[c];
+  gpk->ram_size = gpk->mbc_type == 2 ? 512 : ram_mapping[c];
   printf("info: gamepak ram size: %d bytes\n", gpk->ram_size);
 
   // read rom into gamepak
@@ -116,7 +116,7 @@ void init_gamepak(struct gamepak* gpk, char* filename) {
   }
 
   // initialize ram
-  if (gpk->ram_size) {  // TODO: some games ignore RAM size. Why?
+  if (gpk->ram_size) {
     if (gpk_type[4]) {
       char sav_filename[40];
       strncpy(sav_filename, filename, 40);
@@ -162,8 +162,8 @@ struct inst* gpk_read_inst(struct gamepak* gpk, u16 addr) {
     return cached_inst;
   } else {
     // TODO: consolidate logic with mem_read_inst
-    init_inst_from_bytes(&gpk->_inst_in_ram, &gpk->ram[addr - 0xA000]);
-    return &gpk->_inst_in_ram;
+    init_inst_from_bytes(&gpk->_uncached_inst, &gpk->ram[addr - 0xA000]);
+    return &gpk->_uncached_inst;
   }
 }
 
@@ -614,7 +614,7 @@ struct inst* mem_read_inst(struct mem_controller* mc, u16 addr) {
   } else {
     // TODO: why does this branch exist again? Explain
     // here
-    init_inst_from_bytes(&mc->_inst_in_ram, &mc->ram[addr - 0xC000]);
-    return &mc->_inst_in_ram;
+    init_inst_from_bytes(&mc->_uncached_inst, &mc->ram[addr - 0xC000]);
+    return &mc->_uncached_inst;
   }
 }

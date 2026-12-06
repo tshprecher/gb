@@ -30,7 +30,7 @@ struct gamepak {
   // used as the location for return values to gpk_read_inst
   // where the address is in writable ram.
   // TODO: consolidate with mc's version?
-  struct inst _inst_in_ram;
+  struct inst _uncached_inst;
 };
 
 void init_gamepak(struct gamepak*, char*);
@@ -51,9 +51,10 @@ struct mem_controller {
   struct serial_controller* serial_c;
   struct sound_controller* sound_c;
 
-  // used as the location for return values to mem_read_inst
-  // where the address is in writable ram.
-  struct inst _inst_in_ram;
+  // stores instructions that must be read from memory
+  // each time (cannot be cached), e.g.  when the address
+  // is in writable ram or the HALT/IME bug is triggered
+  struct inst _uncached_inst;
 };
 
 void init_mem_controller(struct mem_controller*, struct gamepak*,
