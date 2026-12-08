@@ -68,7 +68,6 @@ void init_gamepak(struct gamepak* gpk, char* filename) {
 
   u8* gpk_type = gpk_types[c];
   gpk->mbc_type = gpk_type[0];
-
   printf("info: gamepak mbc: %d\n", gpk->mbc_type);
 
   if (!fread(&c, 1, 1, fin)) {
@@ -152,7 +151,10 @@ struct inst* gpk_read_inst(struct gamepak* gpk, u16 addr) {
   // TODO: handle unusual case where instruction may cut across banks
   if (addr < 0x8000) {
     int linear_addr =
-        addr < 0x4000 ? addr : (gpk->mbc_regs[1] - 1) * 0x4000 + addr;
+        gpk->mbc_type
+            ? (addr < 0x4000 ? addr : (gpk->mbc_regs[1] - 1) * 0x4000 + addr)
+            : addr;
+    ;
     struct inst* cached_inst = &gpk->cached_insts[linear_addr];
     if (!cached_inst->type) {  // no type means not yet cached
       u8* base = addr < 0x4000 ? gpk->rom : gpk->rom_bank;
@@ -190,7 +192,6 @@ u8 gpk_read(struct gamepak* gpk, u16 addr) {
 }
 
 void gpk_write(struct gamepak* gpk, u16 addr, u8 value) {
-  // TODO: implement for later MBCs
   if (addr >= 0xA000 && gpk->ram) {  // ram
     switch (gpk->mbc_type) {
       case 1:
