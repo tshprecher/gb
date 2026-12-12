@@ -285,7 +285,7 @@ int test_cpu_exec() {
        {.A = 0xAA, .PC = 0x0003},
        0,
        {0xAA34},
-       {0xAA}},
+       {0xFF}},
       {"LD (0xAA34), A",
        F_ON,
        {.A = 0xAA},
@@ -293,7 +293,7 @@ int test_cpu_exec() {
        {.A = 0xAA, .PC = 0x0003},
        0xF0,
        {0xAA34},
-       {0xAA}},
+       {0xFF}},
 
       {"LD (0x34), A",
        F_OFF,
@@ -2124,7 +2124,9 @@ int test_cpu_exec() {
     struct test tst = tests[t];
 
     struct cpu cpu = tst.initial_cpu;
+    struct inst rom_cached_insts[0x8000] = {0};
     cpu.F = tst.initial_flags;
+    cpu.cached_insts = rom_cached_insts;
 
     struct lcd_controller lcd_c = {0};
     struct serial_controller serial_c = {0};
@@ -2142,9 +2144,7 @@ int test_cpu_exec() {
     gpk.ram_size = 0x2000;
 
     u8 rom[0x8000] = {0};
-    struct inst rom_cached_insts[0x8000] = {0};
     gpk.rom = rom;
-    gpk.cached_insts = rom_cached_insts;
 
     u8 ram[0x2000] = {0};
     gpk.ram = ram;

@@ -10,6 +10,8 @@
 
 char* mmapped_reg_to_str(u16);
 
+// GAMEPAK
+
 struct gamepak {
   u8 mbc_type;
   u8 mbc_regs[4];
@@ -24,19 +26,14 @@ struct gamepak {
 
   u8* ram;
   u8* ram_bank;
-
-  struct inst* cached_insts;  // cache decoded rom instructions
-
-  // used as the location for return values to gpk_read_inst
-  // where the address is in writable ram.
-  // TODO: consolidate with mc's version?
-  struct inst _uncached_inst;
 };
 
 void init_gamepak(struct gamepak*, char*);
-struct inst* gpk_read_inst(struct gamepak*, u16);
+int gpk_get_linear_addr(struct gamepak*, u16);
 u8 gpk_read(struct gamepak*, u16);
 void gpk_write(struct gamepak*, u16, u8);  // used by MBCs
+
+// MEMORY CONTROLLER
 
 struct mem_controller {
   u8 ram[0x4000];  // with holes in the space mapped for unused and control
@@ -50,11 +47,6 @@ struct mem_controller {
   struct input_controller* input_c;
   struct serial_controller* serial_c;
   struct sound_controller* sound_c;
-
-  // stores instructions that must be read from memory
-  // each time (cannot be cached), e.g.  when the address
-  // is in writable ram or the HALT/IME bug is triggered
-  struct inst _uncached_inst;
 };
 
 void init_mem_controller(struct mem_controller*, struct gamepak*,
@@ -63,6 +55,5 @@ void init_mem_controller(struct mem_controller*, struct gamepak*,
                          struct sound_controller*, struct timing_controller*);
 u8 mem_read(struct mem_controller*, u16);
 void mem_write(struct mem_controller*, u16, u8);
-struct inst* mem_read_inst(struct mem_controller*, u16);
 
 #endif

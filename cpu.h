@@ -41,6 +41,10 @@ struct cpu {
   u8 _EI_after_next_inst;
   u8 _is_next_inst_halt_bug;
 
+  // the number of t_cycles to count down after an interrupt
+  // TODO: put in the interrupt controller?
+  s8 interrupt_t_cycles;
+
   // controllers to interface with other hardware
   struct interrupt_controller* interrupt_c;
   struct mem_controller* memory_c;
@@ -48,12 +52,14 @@ struct cpu {
   // the number of t_cycles since last instruction execution
   s16 t_cycles_since_last_inst;
 
+  // points to an array of seen instructions
+  struct inst* cached_insts;
+  // used as the temporary location for uncacheable instructions, e.g.
+  // where the address is in writable ram.
+  struct inst _uncached_inst;
+
   // the next instruction to execute
   struct inst* next_inst;
-
-  // the number of t_cycles to count down after an interrupt
-  // TODO: put in the interrupt controller?
-  s8 interrupt_t_cycles;
 };
 
 void init_cpu(struct cpu*, struct interrupt_controller*,

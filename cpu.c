@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "inst.h"
 #include "macros.h"
@@ -228,6 +229,30 @@ void init_cpu(struct cpu* cpu, struct interrupt_controller* int_c,
   cpu->memory_c = mc;
   cpu->PC = 0x100;
   cpu->SP = 0xFFFE;
+
+  cpu->cached_insts = malloc(mc->gpk->rom_size * sizeof(struct inst));
+  memset(cpu->cached_insts, 0, mc->gpk->rom_size * sizeof(struct inst));
+}
+
+static struct inst* cpu_decode_inst(struct cpu* cpu, u16 addr) {
+  struct inst* decoded_loc;
+  if (addr < 0x8000) {  // ROM can be cached
+    int linear_addr = gpk_get_linear_addr(cpu->memory_c->gpk, addr);
+    struct inst* cached_inst = &cpu->cached_insts[linear_addr];
+
+    if (cached_inst->type) return cached_inst;
+    // no type means not yet cached
+    decoded_loc = cached_inst;
+  } else {
+    decoded_loc = &cpu->_uncached_inst;
+  }
+  u8 inst_bytes[3];
+  int i;
+  for (i = 0; i < 3; i++) {
+    inst_bytes[i] = mem_read(cpu->memory_c, addr + i);
+  }
+  if (!init_inst_from_bytes(decoded_loc, inst_bytes)) return NULL;
+  return decoded_loc;
 }
 
 void cpu_tick(struct cpu* cpu) {
@@ -260,10 +285,10 @@ void cpu_tick(struct cpu* cpu) {
 
   if (cpu->t_cycles_since_last_inst == 0) {
     if (cpu->_is_next_inst_halt_bug) {
-      cpu->next_inst = &cpu->memory_c->_uncached_inst;
+      cpu->next_inst = &cpu->_uncached_inst;
       cpu->_is_next_inst_halt_bug = 0;
     } else {
-      cpu->next_inst = mem_read_inst(cpu->memory_c, cpu->PC);
+      cpu->next_inst = cpu_decode_inst(cpu, cpu->PC);
     }
   }
 
@@ -1010,13 +1035,14 @@ int cpu_exec_instruction(struct cpu* cpu, struct inst* inst) {
       break;
     case HALT:
       cpu->state = CPU_STATE_HALTED;
-      // NOTE: imfamous HALT bug in cases where IME = 0 and interrupts await
+      // NOTE: infamous HALT bug in cases where IME = 0 and interrupts await
+      // the next instruction's first byte is read twice during decode
       if (!cpu->IME && (cpu->interrupt_c->IE & cpu->interrupt_c->IF)) {
         u8 next_inst_bytes[3];
         next_inst_bytes[0] = mem_read(cpu->memory_c, cpu->PC + 1);
         next_inst_bytes[1] = next_inst_bytes[0];
         next_inst_bytes[2] = mem_read(cpu->memory_c, cpu->PC + 2);
-        init_inst_from_bytes(&cpu->memory_c->_uncached_inst, next_inst_bytes);
+        init_inst_from_bytes(&cpu->_uncached_inst, next_inst_bytes);
         cpu->_is_next_inst_halt_bug = 1;
         cpu->PC--;
       }

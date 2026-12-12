@@ -10,7 +10,6 @@
 
 #include "display.h"
 #include "input.h"
-#include "inst.h"
 #include "serial.h"
 #include "sound.h"
 
@@ -100,8 +99,6 @@ void init_gamepak(struct gamepak* gpk, char* filename) {
   fseek(fin, 0, SEEK_SET);
   gpk->rom = malloc(gpk->rom_size);
   gpk->rom_bank = gpk->rom + 0x4000;
-  gpk->cached_insts = malloc(gpk->rom_size * sizeof(struct inst));
-  memset(gpk->cached_insts, 0, gpk->rom_size * sizeof(struct inst));
 
   int count = 0;
   while (count < gpk->rom_size) {
@@ -147,26 +144,12 @@ void init_gamepak(struct gamepak* gpk, char* filename) {
   printf("info: gamepak loaded!\n");
 }
 
-struct inst* gpk_read_inst(struct gamepak* gpk, u16 addr) {
+int gpk_get_linear_addr(struct gamepak* gpk, u16 addr) {
   // TODO: handle unusual case where instruction may cut across banks
-  if (addr < 0x8000) {
-    int linear_addr =
-        gpk->mbc_type
-            ? (addr < 0x4000 ? addr : (gpk->mbc_regs[1] - 1) * 0x4000 + addr)
-            : addr;
-    ;
-    struct inst* cached_inst = &gpk->cached_insts[linear_addr];
-    if (!cached_inst->type) {  // no type means not yet cached
-      u8* base = addr < 0x4000 ? gpk->rom : gpk->rom_bank;
-      addr = addr < 0x4000 ? addr : addr - 0x4000;
-      if (!init_inst_from_bytes(cached_inst, &base[addr])) return NULL;
-    }
-    return cached_inst;
-  } else {
-    // TODO: consolidate logic with mem_read_inst
-    init_inst_from_bytes(&gpk->_uncached_inst, &gpk->ram[addr - 0xA000]);
-    return &gpk->_uncached_inst;
-  }
+  return gpk->mbc_type
+             ? (addr < 0x4000 ? addr : (gpk->mbc_regs[1] - 1) * 0x4000 + addr)
+             : addr;
+  ;
 }
 
 u8 gpk_read(struct gamepak* gpk, u16 addr) {
@@ -406,7 +389,6 @@ u8 mem_read(struct mem_controller* mc, u16 addr) {
   }
 
   // memory mapped registers over switch for perf instead of if/else ranges
-  // (overkill?)
   switch (addr) {
     case 0xFF00: {
       return input_read_P1(mc->input_c);
@@ -602,20 +584,4 @@ void mem_write(struct mem_controller* mc, u16 addr, u8 value) {
   // if not in rom or memory mapped address space, go
   // to ram
   mc->ram[addr - 0xC000] = value;
-}
-
-struct inst* mem_read_inst(struct mem_controller* mc, u16 addr) {
-  if (lcd_is_dma_running(mc->lcd_c) && !(addr >= 0xFF80 && addr < 0xFFFE)) {
-    printf("warn(memory/mem_read_inst): reading invalid PC addr during DMA\n");
-  }
-  // TODO: this doesn't technically allow for
-  // instructions read in vram
-  if (addr < 0x8000 || (addr >= 0xA000 && addr < 0xC000)) {  // route to gamepak
-    return gpk_read_inst(mc->gpk, addr);
-  } else {
-    // TODO: why does this branch exist again? Explain
-    // here
-    init_inst_from_bytes(&mc->_uncached_inst, &mc->ram[addr - 0xC000]);
-    return &mc->_uncached_inst;
-  }
 }
